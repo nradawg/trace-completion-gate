@@ -1,0 +1,25 @@
+{
+  "name": "trace-completion-gate",
+  "version": "0.1.0",
+  "description": "Decides when a trace is finished when work can outlive the root and arrive late: explicit obligations registered before the async boundary, no quiescence timer, and totals that admit when they are incomplete.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "scripts": { "build": "tsc", "prepack": "npm run build", "test": "vitest run" },
+  "keywords": ["tracing", "observability", "spans", "cost", "agents", "llm"],
+  "author": "Nick Raddon",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nradawg/trace-completion-gate.git"
+  },
+  "engines": { "node": ">=18" },
+  "devDependencies": { "@types/node": "^26.1.2", "typescript": "^5.5.0", "vitest": "^2.0.0" }
+}
