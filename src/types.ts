@@ -197,6 +197,16 @@ export interface GateOptions {
    * seals early is an invisible one.
    */
   readonly defaultObligationTimeoutMs?: number;
-  /** Called once, synchronously, immediately after the trace seals. */
+  /**
+   * Called once, synchronously, immediately after the trace seals. If it throws, the
+   * trace stays sealed and the call that sealed it returns normally: the failure is
+   * recorded on the gate as `sealHandlerError` and passed to `onSealError`.
+   */
   readonly onSeal?: (report: TraceReport) => void;
+  /**
+   * Called when `onSeal` throws, with what it threw and the report it was given. This
+   * is where a failed metrics write or a broken exporter should be logged. Anything
+   * this function throws is discarded.
+   */
+  readonly onSealError?: (error: unknown, report: TraceReport) => void;
 }
