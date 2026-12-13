@@ -55,6 +55,7 @@ export class TraceGate {
   private readonly obligations = new Map<string, ObligationRecord>();
   private readonly defaultTimeoutMs: number | null;
   private readonly onSeal: ((report: TraceReport) => void) | null;
+  private readonly onSealError: ((error: unknown, report: TraceReport) => void) | null;
 
   private rootId: string | null = null;
   private rootEndedAt: number | null = null;
@@ -67,6 +68,8 @@ export class TraceGate {
   private spanSeq = 0;
   private obligationSeq = 0;
   private sealedReport: TraceReport | null = null;
+  private handlerFailed = false;
+  private handlerError: unknown = undefined;
 
   constructor(options: GateOptions) {
     if (typeof options.traceId !== 'string' || options.traceId.length === 0) {
@@ -90,6 +93,14 @@ export class TraceGate {
     }
     this.defaultTimeoutMs = timeout ?? null;
     this.onSeal = options.onSeal ?? null;
+    if (options.onSealError !== undefined && typeof options.onSealError !== 'function') {
+      throw new InvalidInputError(
+        this.traceId,
+        'onSealError',
+        `onSealError must be a function but received ${describe(options.onSealError)}. It is the only place a failing onSeal handler is reported as it happens, so a value that cannot be called would turn that failure back into a silent one. Pass a function or omit the option.`,
+      );
+    }
+    this.onSealError = options.onSealError ?? null;
   }
 
   get status(): TraceStatus {
@@ -100,6 +111,23 @@ export class TraceGate {
 
   get sealed(): boolean {
     return this.sealedReport !== null;
+  }
+
+  /**
+   * True when the trace sealed and the `onSeal` handler threw. The seal itself stands
+   * and `report()` works; what did not happen is whatever the handler was for.
+   */
+  get sealHandlerFailed(): boolean {
+    return this.handlerFailed;
+  }
+
+  /**
+   * Whatever the `onSeal` handler threw, exactly as thrown. Undefined when it did not
+   * throw, so read `sealHandlerFailed` to tell that apart from a handler that threw
+   * `undefined`.
+   */
+  get sealHandlerError(): unknown {
+    return this.handlerError;
   }
 
   /**
@@ -706,10 +734,27 @@ export class TraceGate {
     });
 
     if (this.onSeal !== null) {
-      // Deliberately not wrapped. A throwing seal handler is a bug in the caller, and
-      // swallowing it here would leave them with a trace that sealed and a handler that
-      // never ran, with nothing anywhere to say so.
-      this.onSeal(this.sealedReport);
+      // A throwing seal handler is a bug in the caller, but the place it would surface
+      // is the endSpan or advanceTo that happened to seal the trace, which is
+      // instrumented code that did nothing wrong and is usually somebody's request
+      // path. The seal has already happened by this point and cannot be taken back, so
+      // rethrowing would only report a failure in the wrong place. The failure is kept
+      // on the gate and handed to onSealError instead, so there is always somewhere
+      // that says the handler did not finish.
+      try {
+        this.onSeal(this.sealedReport);
+      } catch (error) {
+        this.handlerFailed = true;
+        this.handlerError = error;
+        if (this.onSealError !== null) {
+          try {
+            this.onSealError(error, this.sealedReport);
+          } catch {
+            // The original failure is already recorded above. A second handler failing
+            // has nowhere better to go, and it must not undo the point of the first catch.
+          }
+        }
+      }
     }
   }
 }

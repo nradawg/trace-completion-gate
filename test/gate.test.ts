@@ -984,4 +984,100 @@ describe('seal callback', () => {
     gate.advanceTo(60);
     expect(onSeal).toHaveBeenCalledTimes(1);
   });
+
+  it('does not let a throwing handler break the endSpan that sealed the trace', () => {
+    const boom = new Error('metrics backend is down');
+    const gate = createTraceGate({
+      traceId: 'tr-cb',
+      onSeal: () => {
+        throw boom;
+      },
+    });
+    gate.startSpan({ id: 'root', name: 'request', startedAt: 0 });
+    expect(() => gate.endSpan('root', { endedAt: 100, cost: 4 })).not.toThrow();
+    expect(gate.status).toBe('sealed');
+    expect(gate.report().totalCost).toBe(4);
+    expect(gate.sealHandlerError).toBe(boom);
+  });
+
+  it('hands the handler failure and the report to onSealError', () => {
+    const boom = new Error('metrics backend is down');
+    const seen: Array<[unknown, TraceReport]> = [];
+    const gate = createTraceGate({
+      traceId: 'tr-cb',
+      onSeal: () => {
+        throw boom;
+      },
+      onSealError: (error, report) => {
+        seen.push([error, report]);
+      },
+    });
+    gate.startSpan({ id: 'root', name: 'request', startedAt: 0 });
+    gate.endSpan('root', { endedAt: 100, cost: 4 });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.[0]).toBe(boom);
+    expect(seen[0]?.[1]).toBe(gate.report());
+  });
+
+  it('still returns the report from abort when the handler throws', () => {
+    const gate = createTraceGate({
+      traceId: 'tr-cb',
+      onSeal: () => {
+        throw new Error('boom');
+      },
+    });
+    gate.startSpan({ id: 'root', name: 'request', startedAt: 0 });
+    const report = gate.abort('shutdown');
+    expect(report.sealReason).toBe('aborted');
+    expect(gate.sealHandlerError).toBeInstanceOf(Error);
+  });
+
+  it('keeps the original failure when onSealError throws too', () => {
+    const boom = new Error('first');
+    const gate = createTraceGate({
+      traceId: 'tr-cb',
+      onSeal: () => {
+        throw boom;
+      },
+      onSealError: () => {
+        throw new Error('second');
+      },
+    });
+    gate.startSpan({ id: 'root', name: 'request', startedAt: 0 });
+    expect(() => gate.endSpan('root', { endedAt: 100 })).not.toThrow();
+    expect(gate.sealHandlerError).toBe(boom);
+  });
+
+  it('records a handler that throws a non error value', () => {
+    const gate = createTraceGate({
+      traceId: 'tr-cb',
+      onSeal: () => {
+        throw 'plain string';
+      },
+    });
+    gate.startSpan({ id: 'root', name: 'request', startedAt: 0 });
+    gate.endSpan('root', { endedAt: 100 });
+    expect(gate.sealHandlerError).toBe('plain string');
+    expect(gate.sealHandlerFailed).toBe(true);
+  });
+
+  it('reports no handler failure when the handler ran cleanly or was never given', () => {
+    const quiet = createTraceGate({ traceId: 'tr-cb', onSeal: () => undefined });
+    quiet.startSpan({ id: 'root', name: 'request', startedAt: 0 });
+    expect(quiet.sealHandlerFailed).toBe(false);
+    quiet.endSpan('root', { endedAt: 100 });
+    expect(quiet.sealHandlerFailed).toBe(false);
+    expect(quiet.sealHandlerError).toBeUndefined();
+
+    const none = newGate();
+    none.startSpan({ id: 'root', name: 'request', startedAt: 0 });
+    none.endSpan('root', { endedAt: 100 });
+    expect(none.sealHandlerFailed).toBe(false);
+  });
+
+  it('rejects an onSealError that is not a function', () => {
+    expect(() =>
+      createTraceGate({ traceId: 'tr-cb', onSealError: 'log it' as unknown as () => void }),
+    ).toThrow(InvalidInputError);
+  });
 });

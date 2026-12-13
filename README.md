@@ -102,6 +102,8 @@ report.unfinished;            // span ids still open at abort
 
 `report()` refuses to answer until the trace is sealed, because handing out a running subtotal that looks like a final one is the same failure as sealing early, just with the caller holding the knife. While the trace is open, `snapshot()` gives live state and `whyNotSealed()` gives a sentence naming the open spans and outstanding obligations, which is the answer to the only question anyone asks about a trace that will not finalize.
 
+`onSeal` runs inside whichever call happened to seal the trace, which is usually an `endSpan` in somebody's request path. If the handler throws, that call still returns and the trace stays sealed. The failure is not dropped: it is kept on the gate as `gate.sealHandlerError` (with `gate.sealHandlerFailed` to tell a clean run apart from a handler that threw `undefined`), and it is passed to `onSealError(error, report)` if you supplied one. That is the place to log a metrics write that did not happen.
+
 ## Auditing spans you already exported
 
 The gate needs to be in the process that starts the work. Often you are not: you have an OTLP export from an agent run, a batch read back out of a collector, or the spans an eval harness wrote, and the question is whether the cost you are about to report for that run is the whole cost. Nobody can register an obligation in a file, so `auditSpans` asks the two things that can still be asked. Is the trace whole, and what would the usual rule have lost?
@@ -162,7 +164,7 @@ This is not a substitute for the gate. The audit cannot see a span that was neve
 
 ```bash
 npm install
-npm test   # 141 tests: the spawn window, obligation lifecycle, deadlines, abort, timestamps, the offline audit and its CLI
+npm test   # 148 tests: the spawn window, obligation lifecycle, deadlines, abort, timestamps, seal handlers, the offline audit and its CLI
 ```
 
 The naive rule is modelled inside the test suite and asserted to fail on the same event stream the gate handles correctly.
