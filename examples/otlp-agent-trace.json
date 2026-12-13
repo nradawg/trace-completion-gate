@@ -1,0 +1,60 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [{ "key": "service.name", "value": { "stringValue": "support-agent" } }]
+      },
+      "scopeSpans": [
+        {
+          "scope": { "name": "example" },
+          "spans": [
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "eee19b7ec3c1b174",
+              "parentSpanId": "",
+              "name": "invoke_agent support",
+              "startTimeUnixNano": "1767225600000000000",
+              "endTimeUnixNano": "1767225600100000000",
+              "attributes": [{ "key": "gen_ai.operation.name", "value": { "stringValue": "invoke_agent" } }]
+            },
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "a1c0000000000001",
+              "parentSpanId": "eee19b7ec3c1b174",
+              "name": "chat claude",
+              "startTimeUnixNano": "1767225600005000000",
+              "endTimeUnixNano": "1767225600060000000",
+              "attributes": [
+                { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+                { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "900" } },
+                { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "300" } }
+              ]
+            },
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "a1c0000000000002",
+              "parentSpanId": "eee19b7ec3c1b174",
+              "name": "execute_tool search_orders",
+              "startTimeUnixNano": "1767225600060000000",
+              "endTimeUnixNano": "1767225600090000000",
+              "attributes": [{ "key": "gen_ai.operation.name", "value": { "stringValue": "execute_tool" } }]
+            },
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "a1c0000000000003",
+              "parentSpanId": "eee19b7ec3c1b174",
+              "name": "chat judge",
+              "startTimeUnixNano": "1767225600104000000",
+              "endTimeUnixNano": "1767225600450000000",
+              "attributes": [
+                { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+                { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "1400" } },
+                { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "200" } }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
