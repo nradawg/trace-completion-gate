@@ -102,6 +102,42 @@ report.unfinished;            // span ids still open at abort
 
 `report()` refuses to answer until the trace is sealed, because handing out a running subtotal that looks like a final one is the same failure as sealing early, just with the caller holding the knife. While the trace is open, `snapshot()` gives live state and `whyNotSealed()` gives a sentence naming the open spans and outstanding obligations, which is the answer to the only question anyone asks about a trace that will not finalize.
 
+## Auditing spans you already exported
+
+The gate needs to be in the process that starts the work. Often you are not: you have an OTLP export from an agent run, a batch read back out of a collector, or the spans an eval harness wrote, and the question is whether the cost you are about to report for that run is the whole cost. Nobody can register an obligation in a file, so `auditSpans` asks the two things that can still be asked. Is the trace whole, and what would the usual rule have lost?
+
+```ts
+import { auditSpans } from 'trace-completion-gate';
+
+const [audit] = auditSpans(JSON.parse(readFileSync('spans.json', 'utf8')));
+
+audit.complete;               // one root, it ended, every span ended, every parent present
+audit.totalCost;              // tokens by default, from gen_ai.usage.input_tokens + output_tokens
+audit.costAfterRootEnd;       // what finished after the response went out
+audit.naiveSealedAt;          // when "root ended and nothing open" would have fired
+audit.missedByNaiveSeal;      // span ids that started after that moment
+audit.costMissedByNaiveSeal;  // and what they cost
+audit.orphans;                // spans whose parent is not in the batch
+audit.unfinished;             // spans with no end time
+audit.detached;               // spans that started after their parent ended
+audit.problems;               // one sentence per finding
+```
+
+It takes an OTLP JSON export (`resourceSpans`), a flat array of spans with `traceId`, `spanId`, `parentSpanId`, `startTimeUnixNano` and `endTimeUnixNano`, or an array mixing both. Attributes can be the OTLP key value list or a plain object. A batch with several trace ids comes back as one audit per trace. Pass `{ cost: (span) => ... }` to price spans in something other than tokens.
+
+`complete` is about the data, not about how the code was written. A trace whose evaluator started after the root ended is complete if the evaluator's span is in the batch, and it is listed under `detached` and `missedByNaiveSeal` so you can see that a collector sealing on the naive rule would have dropped it. A trace with an orphan is not complete, and its total is a lower bound, because a span whose parent never arrived says nothing about how many siblings also never arrived.
+
+The same audit runs from the command line, which is how it is meant to sit in CI after an eval run:
+
+```bash
+npx trace-completion-gate audit examples/otlp-agent-trace.json
+cat spans.jsonl | npx trace-completion-gate audit - --cost-attribute llm.cost.usd
+```
+
+It prints the audits as JSON on stdout and the problems as sentences on stderr. The exit status is 0 when every trace is complete, 1 when any trace is not or the input held no spans at all, and 2 when the input could not be read. The last two are kept apart so that a wrong path does not look like a broken trace.
+
+This is not a substitute for the gate. The audit cannot see a span that was never exported, so background work that was dropped before it reached the file leaves a trace that looks whole. The gate is what makes that work impossible to lose quietly in the first place; the audit is what tells you whether the file in front of you can be trusted.
+
 ## Known limitations
 
 **The gate cannot invent a span nobody reported.** It converts a silent undercount into a loud `TraceSealedError` at the moment the orphan arrives, and it makes the correct pattern checkable. Code that spawns background work without calling `expect` still loses that work; it just fails visibly instead of quietly.
@@ -118,13 +154,15 @@ report.unfinished;            // span ids still open at abort
 
 **Every span is retained for the life of the trace.** This is sized for request scoped traces with tens or hundreds of spans, not for a long lived stream with hundreds of thousands.
 
+**The audit reads OTLP shaped JSON and nothing else.** An OpenTelemetry SDK `ReadableSpan` keeps its ids behind `spanContext()` and its times as `[seconds, nanos]` pairs, so it has to be mapped to `traceId`, `spanId`, `parentSpanId` and nanosecond timestamps first. Span links are ignored, so work connected to the trace only by a link is not counted.
+
 **`abandon` cannot rescue an expired obligation.** Once a deadline has passed, the obligation is settled as `unfulfilled` and stays that way. Allowing it to be relabelled as a deliberate decision would let a missed deadline be laundered into a complete report.
 
 ## Test
 
 ```bash
 npm install
-npm test   # 91 tests: the spawn window, obligation lifecycle, deadlines, abort, timestamps
+npm test   # 141 tests: the spawn window, obligation lifecycle, deadlines, abort, timestamps, the offline audit and its CLI
 ```
 
 The naive rule is modelled inside the test suite and asserted to fail on the same event stream the gate handles correctly.

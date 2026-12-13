@@ -1,4 +1,6 @@
 export { TraceGate, createTraceGate } from './gate.js';
+export { auditSpans, readSpans } from './audit.js';
+export type { AuditAttributeValue, AuditOptions, AuditSpan, TraceAudit } from './audit.js';
 
 export {
   InvalidInputError,
